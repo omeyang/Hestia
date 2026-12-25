@@ -189,6 +189,70 @@ def build_standards_review():
     return "\n".join(lines)
 
 
+WARN_RE = re.compile(
+    r"不|禁止|必须|注意|避坑|慎|别|不要|杜绝|严禁|容易|难|失败|翻车|增项|踩坑|隐患|"
+    r"建议|最好|务必|记得|切记|警惕|拒绝|小心|防|坑|避开|要求|验收|检查"
+)
+NUM_RE = re.compile(r"\d|3C|国标|GB|JC|JG|执行标准|认证|优等品|合格证")
+NOISE_RE = re.compile(r"OCR|ASR|抽帧|转写|帧OCR|图文正文|无口述|仅标题")
+
+
+def build_checklist():
+    titles = load_stage_titles()
+    data = defaultdict(list)  # stage -> [(topic, method)]
+    for f in sorted(glob.glob(os.path.join(RECORDS, "*.json"))):
+        d = json.load(open(f))
+        for p in d.get("practices", []):
+            st = p.get("stage") or "(未标阶段)"
+            m = norm(p.get("method"))
+            if not m:
+                continue
+            data[st].append((norm(p.get("topic")) or "(未标)", m))
+
+    lines = []
+    lines.append("# 装修避坑速查（按阶段精选）")
+    lines.append("")
+    lines.append("> 从 797 条转述做法中精选信息密度高、含明确结论/数值/警示的条目，按阶段整理。")
+    lines.append("> 完整条目见 `docs/19-renovation-experience-summary.md`；标准现行状态见 `docs/20-standards-review.md`。")
+    lines.append("> 均为转述经验，未经逐项实测，仅作决策参考。")
+    lines.append("")
+
+    total = 0
+    for st in STAGE_ORDER:
+        if st not in data:
+            continue
+        items = data[st]
+        # 精选：含警示词 或（含数值/标准词且长度足够）；过滤处理残留噪声
+        picked = [it for it in items
+                  if not NOISE_RE.search(it[1])
+                  and (WARN_RE.search(it[1]) or NUM_RE.search(it[1]))
+                  and 12 <= len(it[1]) <= 220]
+        # 去重
+        seen = set()
+        uniq = []
+        for topic, m in picked:
+            key = m[:40]
+            if key in seen:
+                continue
+            seen.add(key)
+            uniq.append((topic, m))
+        if not uniq:
+            continue
+        st_title = titles.get(st, st)
+        lines.append(f"## {st} {st_title}")
+        lines.append("")
+        for topic, m in uniq:
+            if topic and topic != "(未标)":
+                lines.append(f"- **[{topic}]** {m}")
+            else:
+                lines.append(f"- {m}")
+        total += len(uniq)
+        lines.append("")
+
+    lines.insert(5, f"\n（精选后共 {total} 条）\n")
+    return "\n".join(lines)
+
+
 def main():
     summary = build_summary()
     out1 = os.path.join(ROOT, "docs", "19-renovation-experience-summary.md")
@@ -200,8 +264,14 @@ def main():
     with open(out2, "w") as f:
         f.write(review)
 
+    checklist = build_checklist()
+    out3 = os.path.join(ROOT, "docs", "21-renovation-checklist.md")
+    with open(out3, "w") as f:
+        f.write(checklist)
+
     print(f"已生成 {out1}（{len(summary)} 字符）")
     print(f"已生成 {out2}（{len(review)} 字符）")
+    print(f"已生成 {out3}（{len(checklist)} 字符）")
 
 
 if __name__ == "__main__":
